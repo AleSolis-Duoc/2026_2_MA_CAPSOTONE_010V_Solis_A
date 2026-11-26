@@ -1,5 +1,6 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
+from datetime import datetime
 
 
 class UsuarioBase(BaseModel):
@@ -38,6 +39,7 @@ class TrabajadorBase(BaseModel):
     disponible: bool = True
     categoria_personalizada: Optional[str] = None
 
+
 class TrabajadorCrear(TrabajadorBase):
     pass
 
@@ -52,3 +54,51 @@ class TrabajadorRespuesta(TrabajadorBase):
 class LoginDatos(BaseModel):
     email: str
     password: str
+
+
+class ClientePerfilActualizar(BaseModel):
+    nombre: str
+    apellido: str
+    telefono: str | None = None
+    ciudad: str | None = None
+    comuna: str | None = None
+
+
+class ClientePerfilRespuesta(ClientePerfilActualizar):
+    usuario_id: int
+    email: str
+
+
+class ReservaCrear(BaseModel):
+    trabajador_id: int
+    descripcion: str
+    fecha_inicio: datetime
+    fecha_fin: datetime
+
+
+class ReservaRespuesta(ReservaCrear):
+    id: int
+    cliente_id: int
+    estado: str
+    fecha_creacion: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ReservaEstadoActualizar(BaseModel):
+    estado: str
+
+
+class ResenaCrear(BaseModel):
+    reserva_id: int
+    calificacion: int = Field(ge=1, le=5)
+    comentario: str = Field(min_length=1, max_length=1000)
+
+
+class ResenaRespuesta(ResenaCrear):
+    id: int
+    fecha_creacion: datetime
+
+    class Config:
+        from_attributes = True

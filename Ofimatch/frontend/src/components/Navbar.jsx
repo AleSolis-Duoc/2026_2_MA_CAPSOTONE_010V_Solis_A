@@ -36,9 +36,15 @@ function Navbar() {
                 ) : (
                     <>
                         {usuario.tipo_usuario === "cliente" && (
-                            <Link to="/cliente">
-                                Buscar profesionales
-                            </Link>
+                            <>
+                                <Link to="/cliente">
+                                    Buscar profesionales
+                                </Link>
+
+                                <Link to="/mi-perfil">
+                                    Mi perfil
+                                </Link>
+                            </>
                         )}
 
                         {usuario.tipo_usuario === "trabajador" && (
@@ -52,10 +58,21 @@ function Navbar() {
                                 Administración
                             </Link>
                         )}
-
-                        <button onClick={cerrarSesion}>
+                        {(
+                            usuario?.tipo_usuario === "cliente" ||
+                            usuario?.tipo_usuario === "trabajador"
+                        ) && (
+                                <Link to="/mis-reservas">
+                                    Mis reservas
+                                </Link>
+                            )}
+                        <button
+                            className="logout-button"
+                            onClick={cerrarSesion}
+                        >
                             Cerrar sesión
                         </button>
+
                     </>
                 )}
             </div>

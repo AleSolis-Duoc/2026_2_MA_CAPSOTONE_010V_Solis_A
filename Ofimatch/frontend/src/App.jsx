@@ -6,8 +6,10 @@ import Login from "./pages/login";
 import Registro from "./pages/registro";
 import PerfilTrabajador from "./pages/perfilTrabajador";
 import Trabajador from "./pages/trabajador";
-import Cliente from "./pages/cliente";
 import Admin from "./pages/admin";
+import PerfilCliente from "./pages/perfilCliente";
+import Reservar from "./pages/reservar";
+import MisReservas from "./pages/misReservas";
 
 function App() {
     return (
@@ -35,7 +37,7 @@ function App() {
                 />
                 <Route
                     path="/cliente"
-                    element={<Cliente />}
+                    element={<Inicio />}
                 />
                 <Route
                     path="/admin"
@@ -50,7 +52,14 @@ function App() {
                     path="/perfil-trabajador/:trabajadorId"
                     element={<PerfilTrabajador />}
                 />
+                <Route path="/mi-perfil" element={<PerfilCliente />} />
+
+                <Route path="/reservar/:trabajadorId" element={<Reservar />} />
+
+                <Route path="/mis-reservas" element={<MisReservas />} />
+                
             </Routes>
+
 
         </BrowserRouter>
     );

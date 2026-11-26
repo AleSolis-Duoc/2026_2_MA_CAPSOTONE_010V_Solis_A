@@ -1,8 +1,20 @@
 from fastapi import FastAPI, Depends, HTTPException
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, StrictBool
 
+
+class EstadoUsuario(BaseModel):
+    activo: StrictBool
+
+from sqlalchemy.orm import Session
+from datetime import datetime, timezone
+from models import Reserva
+from schemas import (
+    ReservaCrear,
+    ReservaRespuesta,
+    ReservaEstadoActualizar
+)
 from database import engine, SessionLocal
-from models import Usuario, Trabajador
+from models import Usuario, Trabajador, Cliente
 from sqlalchemy import text
 from schemas import (
     UsuarioCrear,
@@ -11,9 +23,20 @@ from schemas import (
     TrabajadorRespuesta,
     LoginDatos
 )
-
+from security import (
+    hash_password,
+    verificar_password,
+    crear_token,
+    verificar_token
+)
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
+
+from schemas import ClientePerfilActualizar, ClientePerfilRespuesta
+from models import Resena
+from schemas import ResenaCrear, ResenaRespuesta
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -30,7 +53,42 @@ def obtener_db():
         yield db
     finally:
         db.close()
+seguridad = HTTPBearer(auto_error=False)
 
+
+def obtener_usuario_actual(
+    credenciales: HTTPAuthorizationCredentials = Depends(seguridad),
+    db: Session = Depends(obtener_db)
+):
+
+    if credenciales is None:
+        raise HTTPException(
+            status_code=401,
+            detail="No autenticado"
+        )
+
+    usuario_id = verificar_token(credenciales.credentials)
+
+    if usuario_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Token inválido o expirado"
+        )
+
+    usuario = db.query(Usuario).filter(
+        Usuario.id == usuario_id
+    ).first()
+
+    if usuario is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Usuario no encontrado"
+        )
+
+    if not usuario.activo:
+        raise HTTPException(status_code=401, detail="Cuenta suspendida")
+
+    return usuario
 
 @app.get("/")
 def inicio():
@@ -48,7 +106,7 @@ def test_db():
 
 @app.get("/trabajadores", response_model=list[TrabajadorRespuesta])
 def obtener_trabajadores(db: Session = Depends(obtener_db)):
-    trabajadores = db.query(Trabajador).all()
+    trabajadores = db.query(Trabajador).join(Usuario, Usuario.id == Trabajador.usuario_id).filter(Usuario.activo.is_(True)).all()
     return trabajadores
 
 @app.get("/trabajadores/detalle")
@@ -67,6 +125,7 @@ def obtener_trabajadores_detalle(db: Session = Depends(obtener_db)):
             FROM trabajadores t
             JOIN usuarios u ON u.id = t.usuario_id
             LEFT JOIN categorias c ON c.id = t.categoria_id
+            WHERE u.activo = TRUE
             ORDER BY t.id
         """)
     )
@@ -108,6 +167,9 @@ def obtener_trabajador(trabajador_id: int, db: Session = Depends(obtener_db)):
     usuario = db.query(Usuario).filter(
         Usuario.id == trabajador.usuario_id
     ).first()
+
+    if usuario is None or not usuario.activo:
+        raise HTTPException(status_code=404, detail="Trabajador no encontrado")
 
     categoria = db.execute(
         text("""
@@ -208,6 +270,12 @@ def eliminar_trabajador(
 @app.post("/usuarios", response_model=UsuarioRespuesta)
 def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
 
+    if usuario.tipo_usuario not in ("cliente", "trabajador"):
+        raise HTTPException(
+            status_code=400,
+            detail="Tipo de usuario no permitido"
+        )
+
     usuario_existente = db.query(Usuario).filter(
         Usuario.email == usuario.email
     ).first()
@@ -222,14 +290,13 @@ def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
         nombre=usuario.nombre,
         apellido=usuario.apellido,
         email=usuario.email,
-        password=usuario.password,
+        password=hash_password(usuario.password),
         telefono=usuario.telefono,
         tipo_usuario=usuario.tipo_usuario
     )
 
     db.add(nuevo_usuario)
-    db.commit()
-    db.refresh(nuevo_usuario)
+    db.flush()
 
     if usuario.tipo_usuario == "trabajador":
 
@@ -244,7 +311,17 @@ def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
         )
 
         db.add(nuevo_trabajador)
-        db.commit()
+
+    elif usuario.tipo_usuario == "cliente":
+
+        nuevo_cliente = Cliente(
+            usuario_id=nuevo_usuario.id
+        )
+
+        db.add(nuevo_cliente)
+
+    db.commit()
+    db.refresh(nuevo_usuario)
 
     return nuevo_usuario
 
@@ -261,38 +338,80 @@ def login(datos: LoginDatos, db: Session = Depends(obtener_db)):
             detail="Correo o contraseña incorrectos"
         )
 
-    if usuario.password != datos.password:
+    password_correcta = verificar_password(
+        datos.password,
+        usuario.password
+    )
+
+    if not password_correcta:
         raise HTTPException(
             status_code=401,
             detail="Correo o contraseña incorrectos"
         )
 
+    if not usuario.activo:
+        raise HTTPException(status_code=403, detail="Cuenta suspendida")
+
+    token = crear_token(usuario.id)
+
     return {
         "mensaje": "Inicio de sesión correcto",
         "usuario_id": usuario.id,
         "nombre": usuario.nombre,
-        "tipo_usuario": usuario.tipo_usuario
+        "tipo_usuario": usuario.tipo_usuario,
+        "access_token": token,
+        "token_type": "bearer"
     }
+
+def obtener_admin(usuario: Usuario = Depends(obtener_usuario_actual)):
+    if usuario.tipo_usuario != "admin":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+    return usuario
+
 
 @app.get("/admin/estadisticas")
-def obtener_estadisticas(db: Session = Depends(obtener_db)):
-
-    total_usuarios = db.query(Usuario).count()
-
-    total_trabajadores = db.query(Usuario).filter(
-        Usuario.tipo_usuario == "trabajador"
-    ).count()
-
-    total_clientes = db.query(Usuario).filter(
-        Usuario.tipo_usuario == "cliente"
-    ).count()
-
+def obtener_estadisticas(
+    admin: Usuario = Depends(obtener_admin),
+    db: Session = Depends(obtener_db)
+):
     return {
-        "usuarios": total_usuarios,
-        "trabajadores": total_trabajadores,
-        "clientes": total_clientes,
-        "reservas": 0
+        "usuarios": db.query(Usuario).count(),
+        "trabajadores": db.query(Usuario).filter(Usuario.tipo_usuario == "trabajador").count(),
+        "clientes": db.query(Usuario).filter(Usuario.tipo_usuario == "cliente").count(),
+        "reservas": db.query(Reserva).count()
     }
+
+
+@app.get("/admin/usuarios")
+def listar_usuarios(
+    admin: Usuario = Depends(obtener_admin),
+    db: Session = Depends(obtener_db)
+):
+    return [
+        {"id": u.id, "nombre": f"{u.nombre} {u.apellido}",
+         "email": u.email, "tipo_usuario": u.tipo_usuario,
+         "fecha_registro": u.fecha_registro, "activo": u.activo}
+        for u in db.query(Usuario).order_by(Usuario.id.desc()).all()
+    ]
+
+
+@app.put("/admin/usuarios/{usuario_id}/estado")
+def cambiar_estado_usuario(
+    usuario_id: int,
+    datos: EstadoUsuario,
+    admin: Usuario = Depends(obtener_admin),
+    db: Session = Depends(obtener_db)
+):
+    usuario = db.query(Usuario).filter(Usuario.id == usuario_id).with_for_update().first()
+    if usuario is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if usuario.tipo_usuario == "admin":
+        raise HTTPException(status_code=403, detail="No se puede modificar una cuenta administradora")
+    usuario.activo = datos.activo
+    db.commit()
+    return {"id": usuario.id, "activo": usuario.activo}
+
+
 @app.get("/categorias")
 def obtener_categorias(db: Session = Depends(obtener_db)):
 
@@ -330,6 +449,9 @@ def obtener_trabajador_por_usuario(
         Usuario.id == usuario_id
     ).first()
 
+    if usuario is None or not usuario.activo:
+        raise HTTPException(status_code=404, detail="Trabajador no encontrado")
+
     categoria = db.execute(
         text("""
             SELECT nombre
@@ -354,3 +476,394 @@ def obtener_trabajador_por_usuario(
     "ciudad": trabajador.ciudad,
     "disponible": trabajador.disponible
 }
+@app.get("/usuarios/me", response_model=UsuarioRespuesta)
+def obtener_mi_perfil(
+    usuario: Usuario = Depends(obtener_usuario_actual)
+):
+    return usuario
+
+@app.get("/clientes/me", response_model=ClientePerfilRespuesta)
+def obtener_perfil_cliente(
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "cliente":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    cliente = db.query(Cliente).filter(
+        Cliente.usuario_id == usuario.id
+    ).first()
+
+    if cliente is None:
+        raise HTTPException(status_code=404, detail="Perfil no encontrado")
+
+    return {
+        "usuario_id": usuario.id,
+        "nombre": usuario.nombre,
+        "apellido": usuario.apellido,
+        "email": usuario.email,
+        "telefono": usuario.telefono,
+        "ciudad": cliente.ciudad,
+        "comuna": cliente.comuna
+    }
+
+@app.put("/clientes/me", response_model=ClientePerfilRespuesta)
+def actualizar_perfil_cliente(
+    datos: ClientePerfilActualizar,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "cliente":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    cliente = db.query(Cliente).filter(
+        Cliente.usuario_id == usuario.id
+    ).first()
+
+    if cliente is None:
+        raise HTTPException(status_code=404, detail="Perfil no encontrado")
+
+    usuario.nombre = datos.nombre
+    usuario.apellido = datos.apellido
+    usuario.telefono = datos.telefono
+
+    cliente.ciudad = datos.ciudad
+    cliente.comuna = datos.comuna
+
+    db.commit()
+
+    return {
+        "usuario_id": usuario.id,
+        "nombre": usuario.nombre,
+        "apellido": usuario.apellido,
+        "email": usuario.email,
+        "telefono": usuario.telefono,
+        "ciudad": cliente.ciudad,
+        "comuna": cliente.comuna
+    }
+
+@app.post("/reservas", response_model=ReservaRespuesta)
+def crear_reserva(
+    datos: ReservaCrear,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "cliente":
+        raise HTTPException(
+            status_code=403,
+            detail="Solo los clientes pueden solicitar reservas"
+        )
+
+    cliente = db.query(Cliente).filter(
+        Cliente.usuario_id == usuario.id
+    ).first()
+
+    if cliente is None:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+
+    trabajador = db.query(Trabajador).filter(
+        Trabajador.id == datos.trabajador_id
+    ).with_for_update().first()
+
+    if trabajador is None:
+        raise HTTPException(status_code=404, detail="Trabajador no encontrado")
+
+    cuenta_trabajador = db.query(Usuario).filter(Usuario.id == trabajador.usuario_id).first()
+    if cuenta_trabajador is None or not cuenta_trabajador.activo:
+        raise HTTPException(status_code=400, detail="Trabajador no disponible")
+
+    if not trabajador.disponible:
+        raise HTTPException(status_code=400, detail="Trabajador no disponible")
+
+    if datos.fecha_inicio.utcoffset() is None or datos.fecha_fin.utcoffset() is None:
+        raise HTTPException(status_code=400, detail="Debe indicar la zona horaria")
+
+    if datos.fecha_inicio <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="La fecha debe ser futura")
+
+    if datos.fecha_fin <= datos.fecha_inicio:
+        raise HTTPException(status_code=400, detail="Horario inválido")
+
+    if not datos.descripcion.strip():
+        raise HTTPException(status_code=400, detail="Ingrese una descripción")
+
+    conflicto = db.query(Reserva).filter(
+        Reserva.trabajador_id == trabajador.id,
+        Reserva.estado.in_(["pendiente", "aceptada"]),
+        Reserva.fecha_inicio < datos.fecha_fin,
+        Reserva.fecha_fin > datos.fecha_inicio
+    ).first()
+
+    if conflicto:
+        raise HTTPException(
+            status_code=409,
+            detail="El horario solicitado ya está ocupado"
+        )
+
+    reserva = Reserva(
+        cliente_id=cliente.id,
+        trabajador_id=trabajador.id,
+        descripcion=datos.descripcion.strip(),
+        fecha_inicio=datos.fecha_inicio,
+        fecha_fin=datos.fecha_fin,
+        estado="pendiente"
+    )
+
+    db.add(reserva)
+    db.commit()
+    db.refresh(reserva)
+
+    return reserva
+
+@app.get("/reservas/me")
+def obtener_mis_reservas(
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    consulta = db.query(Reserva)
+
+    if usuario.tipo_usuario == "cliente":
+
+        cliente = db.query(Cliente).filter(
+            Cliente.usuario_id == usuario.id
+        ).first()
+
+        if cliente is None:
+            raise HTTPException(status_code=404, detail="Cliente no encontrado")
+
+        consulta = consulta.filter(
+            Reserva.cliente_id == cliente.id
+        )
+
+    elif usuario.tipo_usuario == "trabajador":
+
+        trabajador = db.query(Trabajador).filter(
+            Trabajador.usuario_id == usuario.id
+        ).first()
+
+        if trabajador is None:
+            raise HTTPException(status_code=404, detail="Trabajador no encontrado")
+
+        consulta = consulta.filter(
+            Reserva.trabajador_id == trabajador.id
+        )
+
+    else:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    reservas = consulta.order_by(
+        Reserva.fecha_inicio.desc()
+    ).all()
+
+    resultado = []
+
+    for reserva in reservas:
+
+        trabajador = db.query(Trabajador).filter(
+            Trabajador.id == reserva.trabajador_id
+        ).first()
+
+        cliente = db.query(Cliente).filter(
+            Cliente.id == reserva.cliente_id
+        ).first()
+
+        usuario_cliente = db.query(Usuario).filter(
+            Usuario.id == cliente.usuario_id
+        ).first()
+
+        resultado.append({
+            "id": reserva.id,
+            "cliente_id": reserva.cliente_id,
+            "trabajador_id": reserva.trabajador_id,
+            "nombre_cliente": f"{usuario_cliente.nombre} {usuario_cliente.apellido}",
+            "nombre_trabajador": trabajador.nombre_publico,
+            "descripcion": reserva.descripcion,
+            "fecha_inicio": reserva.fecha_inicio,
+            "fecha_fin": reserva.fecha_fin,
+            "estado": reserva.estado,
+            "fecha_creacion": reserva.fecha_creacion
+        })
+
+    return resultado
+
+@app.put("/reservas/{reserva_id}/estado", response_model=ReservaRespuesta)
+def actualizar_estado_reserva(
+    reserva_id: int,
+    datos: ReservaEstadoActualizar,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    reserva = db.query(Reserva).filter(
+        Reserva.id == reserva_id
+    ).with_for_update().first()
+
+    if reserva is None:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+
+    nuevo_estado = datos.estado
+
+    if usuario.tipo_usuario == "trabajador":
+
+        trabajador = db.query(Trabajador).filter(
+            Trabajador.usuario_id == usuario.id
+        ).first()
+
+        if trabajador is None or reserva.trabajador_id != trabajador.id:
+            raise HTTPException(status_code=403, detail="Acceso denegado")
+
+        transiciones = {
+            "pendiente": ["aceptada", "rechazada"],
+            "aceptada": ["completada", "cancelada"]
+        }
+
+    elif usuario.tipo_usuario == "cliente":
+
+        cliente = db.query(Cliente).filter(
+            Cliente.usuario_id == usuario.id
+        ).first()
+
+        if cliente is None or reserva.cliente_id != cliente.id:
+            raise HTTPException(status_code=403, detail="Acceso denegado")
+
+        transiciones = {
+            "pendiente": ["cancelada"],
+            "aceptada": ["cancelada"]
+        }
+
+    else:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    if nuevo_estado not in transiciones.get(reserva.estado, []):
+        raise HTTPException(
+            status_code=400,
+            detail="Cambio de estado no permitido"
+        )
+
+    ahora = datetime.now(timezone.utc)
+
+    if nuevo_estado == "aceptada" and reserva.fecha_inicio <= ahora:
+        raise HTTPException(status_code=400, detail="La reserva ya comenzó")
+
+    if nuevo_estado == "completada" and reserva.fecha_fin > ahora:
+        raise HTTPException(status_code=400, detail="El servicio aún no termina")
+
+    reserva.estado = nuevo_estado
+
+    db.commit()
+    db.refresh(reserva)
+
+    return reserva
+
+@app.post("/resenas", response_model=ResenaRespuesta)
+def crear_resena(
+    datos: ResenaCrear,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "cliente":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    cliente = db.query(Cliente).filter(
+        Cliente.usuario_id == usuario.id
+    ).first()
+
+    reserva = db.query(Reserva).filter(
+        Reserva.id == datos.reserva_id
+    ).with_for_update().first()
+
+    if reserva is None:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+
+    if cliente is None or reserva.cliente_id != cliente.id:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    if reserva.estado != "completada":
+        raise HTTPException(
+            status_code=400,
+            detail="El servicio debe estar completado"
+        )
+
+    existente = db.query(Resena).filter(
+        Resena.reserva_id == reserva.id
+    ).first()
+
+    if existente:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya calificaste este servicio"
+        )
+
+    if not datos.comentario.strip():
+        raise HTTPException(status_code=400, detail="Ingrese un comentario")
+
+    resena = Resena(
+        reserva_id=reserva.id,
+        calificacion=datos.calificacion,
+        comentario=datos.comentario.strip()
+    )
+
+    db.add(resena)
+    db.commit()
+    db.refresh(resena)
+
+    return resena
+
+@app.get("/resenas/trabajador/{trabajador_id}")
+def obtener_resenas_trabajador(
+    trabajador_id: int,
+    db: Session = Depends(obtener_db)
+):
+    resenas = db.query(Resena, Usuario).join(
+        Reserva, Resena.reserva_id == Reserva.id
+    ).join(
+        Cliente, Reserva.cliente_id == Cliente.id
+    ).join(
+        Usuario, Cliente.usuario_id == Usuario.id
+    ).filter(
+        Reserva.trabajador_id == trabajador_id
+    ).order_by(
+        Resena.fecha_creacion.desc()
+    ).all()
+
+    resultado = []
+
+    for resena, usuario in resenas:
+        resultado.append({
+            "id": resena.id,
+            "nombre_cliente": usuario.nombre,
+            "calificacion": resena.calificacion,
+            "comentario": resena.comentario,
+            "fecha_creacion": resena.fecha_creacion
+        })
+
+    promedio = (
+        round(
+            sum(r["calificacion"] for r in resultado) / len(resultado),
+            1
+        )
+        if resultado else 0
+    )
+
+    return {
+        "promedio": promedio,
+        "total": len(resultado),
+        "resenas": resultado
+    }
+
+@app.get("/resenas/me")
+def obtener_mis_resenas(
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "cliente":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    resenas = db.query(Resena).join(
+        Reserva, Resena.reserva_id == Reserva.id
+    ).join(
+        Cliente, Reserva.cliente_id == Cliente.id
+    ).filter(
+        Cliente.usuario_id == usuario.id
+    ).all()
+
+    return [resena.reserva_id for resena in resenas]

@@ -1690,9 +1690,9 @@ border-color: #292b8f;
 font-weight: 700;
 }
 
-.paginacion button {
-opacity: 0.4;
-cursor: not-allowed;
+.paginacion button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
 .paginacion .pagina-flecha {
@@ -1901,4 +1901,320 @@ padding: 16px;
     padding: 50px 12px 16px;
 }
 
+}
+.perfil-cliente {
+    max-width: 650px;
+    margin: 40px auto;
+    padding: 35px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.perfil-cliente h1 {
+    color: #1d5fa7;
+    margin-bottom: 10px;
+}
+
+.perfil-cliente form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 25px;
+}
+
+.perfil-cliente label {
+    font-weight: 600;
+    margin-top: 8px;
+    color: #333;
+}
+
+.perfil-cliente input {
+    padding: 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+}
+
+.perfil-cliente input:disabled {
+    background: #f1f3f5;
+    color: #777;
+}
+
+.perfil-cliente button {
+    margin-top: 20px;
+    padding: 13px;
+    background: #1d5fa7;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.perfil-cliente button:hover {
+    background: #164d87;
+}
+
+.perfil-cliente button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+.perfil-cliente textarea {
+    padding: 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+    resize: vertical;
+}
+
+.reservas-button {
+    text-decoration: none;
+    text-align: center;
+    display: inline-block;
+}
+
+.mis-reservas {
+    max-width: 950px;
+    margin: 40px auto;
+    padding: 20px;
+}
+
+.mis-reservas h1 {
+    color: #1d5fa7;
+    margin-bottom: 25px;
+}
+
+.reserva-card {
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 25px;
+    margin-bottom: 20px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05);
+}
+
+.reserva-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.reserva-header h2 {
+    color: #1d5fa7;
+    font-size: 20px;
+    margin: 0;
+}
+
+.estado-reserva {
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.estado-reserva.pendiente {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.estado-reserva.aceptada {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.estado-reserva.completada {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.estado-reserva.rechazada,
+.estado-reserva.cancelada {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.reserva-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.reserva-acciones button {
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    color: white;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.btn-aceptar {
+    background: #15803d;
+}
+
+.btn-rechazar {
+    background: #dc2626;
+}
+
+.reserva-acciones button:hover {
+    filter: brightness(0.9);
+}
+
+.reserva-acciones button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.form-resena {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid #ddd;
+}
+
+.form-resena textarea {
+    padding: 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+    resize: vertical;
+}
+
+.estrellas {
+    display: flex;
+    gap: 5px;
+}
+
+.estrellas button {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: 35px;
+    color: #d1d5db;
+    cursor: pointer;
+}
+
+.estrellas button.activa {
+    color: #eab308;
+}
+
+.publicar-resena {
+    background: #1d5fa7;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 12px;
+    cursor: pointer;
+}
+
+.publicar-resena:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.resena-publicada {
+    color: #15803d;
+    font-weight: 600;
+    margin-top: 15px;
+}
+
+.seccion-resenas {
+    margin-top: 30px;
+    padding: 25px;
+    background: white;
+    border-radius: 10px;
+}
+
+.seccion-resenas h2 {
+    color: #1d5fa7;
+}
+
+.promedio-resenas {
+    padding: 20px 0;
+}
+
+.promedio-resenas strong {
+    font-size: 30px;
+    margin-right: 15px;
+}
+
+.estrellas-publicas {
+    color: #eab308;
+    font-size: 23px;
+    letter-spacing: 2px;
+}
+
+.resena-card {
+    border-top: 1px solid #e5e7eb;
+    padding: 20px 0;
+}
+
+.resena-card small {
+    color: #777;
+}
+.estrellas-publicas {
+    display: inline-block !important;
+    color: #eab308 !important;
+    font-size: 24px !important;
+    font-family: Arial, sans-serif !important;
+    letter-spacing: 3px;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+.seccion-resenas {
+    width: 100%;
+    max-width: 1100px;
+    margin: 30px auto;
+    padding: 25px;
+    box-sizing: border-box;
+    border: 1px solid #e5e7eb;
+}
+
+.resena-card .estrellas-publicas {
+    display: block !important;
+    margin: 6px 0;
+}
+
+.resena-card p {
+    margin: 8px 0;
+}
+
+@media (max-width: 1150px) {
+    .seccion-resenas {
+        width: calc(100% - 30px);
+    }
+}
+
+.admin-busqueda {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    margin: 20px 0;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+}
+
+.admin-fila {
+    align-items: center;
+    overflow-wrap: anywhere;
+}
+
+.admin-fila small {
+    color: #666;
+}
+
+.admin-fila button {
+    padding: 8px 12px;
+    border-radius: 5px;
+    cursor: pointer;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
+import ResenasTrabajador from "../components/ResenasTrabajador";
 
 function PerfilTrabajador() {
 
@@ -8,6 +9,7 @@ function PerfilTrabajador() {
     const [trabajador, setTrabajador] = useState(null);
     const [imagenes, setImagenes] = useState([]);
     const [imagenSeleccionada, setImagenSeleccionada] = useState(null);
+
     const usuario = JSON.parse(
         localStorage.getItem("usuario")
     );
@@ -53,9 +55,7 @@ function PerfilTrabajador() {
             `portfolio_${trabajador.id}`
         );
 
-        if (guardadas) {
-            setImagenes(JSON.parse(guardadas));
-        }
+        setImagenes(guardadas ? JSON.parse(guardadas) : []);
 
     }, [trabajador]);
 
@@ -142,39 +142,53 @@ function PerfilTrabajador() {
 
                 <div className="perfil-acciones">
 
-                    <button className="reservas-button">
-                        Reservar servicio
-                    </button>
+                    {usuario?.tipo_usuario === "cliente" && (
+                        <Link
+                            className="reservas-button"
+                            to={`/reservar/${trabajador.id}`}
+                        >
+                            Reservar servicio
+                        </Link>
+                    )}
+
+                    {!usuario && (
+                        <Link
+                            className="reservas-button"
+                            to="/login"
+                        >
+                            Inicia sesión para reservar
+                        </Link>
+                    )}
 
                     <button
-    className="contactar-button"
-    onClick={() => {
-        const telefono = String(trabajador.telefono || "")
-            .replace(/\D/g, "");
+                        className="contactar-button"
+                        onClick={() => {
 
-        if (!telefono) {
-            alert("Este profesional no tiene un teléfono registrado.");
-            return;
-        }
+                            const telefono = String(trabajador.telefono || "")
+                                .replace(/\D/g, "");
 
-        // Agregar código de Chile si todavía no está incluido
-        const telefonoWhatsApp = telefono.startsWith("56")
-            ? telefono
-            : `56${telefono}`;
+                            if (!telefono) {
+                                alert("Este profesional no tiene un teléfono registrado.");
+                                return;
+                            }
 
-        const mensaje = encodeURIComponent(
-            "Hola, vi tu perfil en OfiMatch y me gustaría consultar por tus servicios."
-        );
+                            const telefonoWhatsApp = telefono.startsWith("56")
+                                ? telefono
+                                : `56${telefono}`;
 
-        window.open(
-            `https://wa.me/${telefonoWhatsApp}?text=${mensaje}`,
-            "_blank",
-            "noopener,noreferrer"
-        );
-    }}
->
-    Contactar
-</button>
+                            const mensaje = encodeURIComponent(
+                                "Hola, vi tu perfil en OfiMatch y me gustaría consultar por tus servicios."
+                            );
+
+                            window.open(
+                                `https://wa.me/${telefonoWhatsApp}?text=${mensaje}`,
+                                "_blank",
+                                "noopener,noreferrer"
+                            );
+                        }}
+                    >
+                        Contactar
+                    </button>
 
                 </div>
 
@@ -182,72 +196,88 @@ function PerfilTrabajador() {
 
 
             <section className="portfolio">
-    <div className="portfolio-header">
-        <div>
-            <h2>Portafolio</h2>
-            <p>Una muestra de los trabajos de este profesional.</p>
-        </div>
 
-    {!trabajadorId && (
-        <label className="portfolio-upload-button">
-            <span>+ Agregar imágenes</span>
-            <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={seleccionarImagenes}
-            />
-        </label>
-    )}
-</div>
+                <div className="portfolio-header">
 
-{imagenes.length === 0 ? (
-    <p className="portfolio-vacio">
-        Este trabajador todavía no tiene imágenes en su portafolio.
-    </p>
-) : (
-    <div className="portfolio-grid">
-        {imagenes.map((imagen, index) => (
-            <button
-                className="portfolio-item"
-                key={index}
-                type="button"
-                onClick={() => setImagenSeleccionada(imagen.url)}
-                aria-label={`Ver imagen: ${imagen.nombre}`}
-            >
-                <img
-                    src={imagen.url}
-                    alt={imagen.nombre}
-                    loading="lazy"
-                />
-            </button>
-        ))}
-    </div>
-)}
+                    <div>
+                        <h2>Portafolio</h2>
+                        <p>Una muestra de los trabajos de este profesional.</p>
+                    </div>
 
-{imagenSeleccionada && (
-    <div
-        className="portfolio-modal"
-        onClick={() => setImagenSeleccionada(null)}
-    >
-        <button
-            className="portfolio-modal-cerrar"
-            type="button"
-            onClick={() => setImagenSeleccionada(null)}
-            aria-label="Cerrar imagen"
-        >
-            ×
-        </button>
+                    {!trabajadorId && (
+                        <label className="portfolio-upload-button">
+                            <span>+ Agregar imágenes</span>
+                            <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                onChange={seleccionarImagenes}
+                            />
+                        </label>
+                    )}
 
-        <img
-            src={imagenSeleccionada}
-            alt="Imagen ampliada del portafolio"
-            onClick={(e) => e.stopPropagation()}
-        />
-    </div>
-)}
+                </div>
 
-</section>
+                {imagenes.length === 0 ? (
+                    <p className="portfolio-vacio">
+                        Este trabajador todavía no tiene imágenes en su portafolio.
+                    </p>
+                ) : (
+                    <div className="portfolio-grid">
+
+                        {imagenes.map((imagen, index) => (
+
+                            <button
+                                className="portfolio-item"
+                                key={index}
+                                type="button"
+                                onClick={() => setImagenSeleccionada(imagen.url)}
+                                aria-label={`Ver imagen: ${imagen.nombre}`}
+                            >
+                                <img
+                                    src={imagen.url}
+                                    alt={imagen.nombre}
+                                    loading="lazy"
+                                />
+                            </button>
+
+                        ))}
+
+                    </div>
+                )}
+
+                {imagenSeleccionada && (
+
+                    <div
+                        className="portfolio-modal"
+                        onClick={() => setImagenSeleccionada(null)}
+                    >
+
+                        <button
+                            className="portfolio-modal-cerrar"
+                            type="button"
+                            onClick={() => setImagenSeleccionada(null)}
+                            aria-label="Cerrar imagen"
+                        >
+                            ×
+                        </button>
+
+                        <img
+                            src={imagenSeleccionada}
+                            alt="Imagen ampliada del portafolio"
+                            onClick={(e) => e.stopPropagation()}
+                        />
+
+                    </div>
+
+                )}
+
+            </section>
+
+
+            {/* Reseñas y calificaciones */}
+            <ResenasTrabajador trabajadorId={trabajador.id} />
+
 
         </main>
 
