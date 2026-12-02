@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import ResenasTrabajador from "../components/ResenasTrabajador";
+import { API_URL } from "../services/api";
 
 function PerfilTrabajador() {
 
