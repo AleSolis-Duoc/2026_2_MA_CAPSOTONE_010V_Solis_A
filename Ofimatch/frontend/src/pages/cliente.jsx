@@ -10,7 +10,7 @@ function Cliente() {
     
     useEffect(() => {
 
-        fetch("http://127.0.0.1:8000/trabajadores/detalle")
+        fetch(`${API_URL}/trabajadores/detalle`)
             .then((respuesta) => respuesta.json())
             .then((datos) => {
                 setProfesionales(datos);

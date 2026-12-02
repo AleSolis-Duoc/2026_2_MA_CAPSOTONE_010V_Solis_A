@@ -21,7 +21,7 @@ function Registro() {
 
     useEffect(() => {
 
-        fetch("http://127.0.0.1:8000/categorias")
+        fetch(`${API_URL}/categorias`)
             .then((respuesta) => respuesta.json())
             .then((datos) => {
                 setCategorias(datos);
@@ -48,7 +48,7 @@ function Registro() {
         try {
 
             const respuesta = await fetch(
-                "http://127.0.0.1:8000/usuarios",
+                `${API_URL}/usuarios`,
                 {
                     method: "POST",
                     headers: {

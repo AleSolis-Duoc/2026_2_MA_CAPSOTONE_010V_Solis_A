@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { API_URL } from "../services/api";
 
 export default function ResenasTrabajador({ trabajadorId }) {
 
@@ -13,7 +14,7 @@ export default function ResenasTrabajador({ trabajadorId }) {
         setError("");
 
         fetch(
-            `http://127.0.0.1:8000/resenas/trabajador/${trabajadorId}`
+            `${API_URL}/resenas/trabajador/${trabajadorId}`
         )
             .then(respuesta => {
                 if (!respuesta.ok) {

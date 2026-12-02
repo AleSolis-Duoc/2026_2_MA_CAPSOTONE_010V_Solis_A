@@ -20,9 +20,9 @@ function PerfilTrabajador() {
         let url = null;
 
         if (trabajadorId) {
-            url = `http://127.0.0.1:8000/trabajadores/${trabajadorId}`;
+            url = `${API_URL}/trabajadores/${trabajadorId}`;
         } else if (usuario) {
-            url = `http://127.0.0.1:8000/trabajadores/usuario/${usuario.usuario_id}`;
+            url = `${API_URL}/trabajadores/usuario/${usuario.usuario_id}`;
         }
 
         if (!url) return;

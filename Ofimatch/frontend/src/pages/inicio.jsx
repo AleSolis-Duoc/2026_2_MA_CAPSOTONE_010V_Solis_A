@@ -16,8 +16,8 @@ function Inicio() {
 
     useEffect(() => {
         Promise.all([
-            fetch("http://127.0.0.1:8000/trabajadores/detalle"),
-            fetch("http://127.0.0.1:8000/categorias")
+            fetch(`${API_URL}/trabajadores/detalle`),
+            fetch(`${API_URL}/categorias`)
         ])
             .then(async ([respuestaTrabajadores, respuestaCategorias]) => {
                 if (!respuestaTrabajadores.ok || !respuestaCategorias.ok) {
@@ -73,7 +73,7 @@ function Inicio() {
         const coincideCategoria =
             !categoriaSeleccionada ||
             (p.categoria || "").toLowerCase() ===
-                categoriaSeleccionada.toLowerCase();
+            categoriaSeleccionada.toLowerCase();
 
         const coincideCiudad =
             !ciudad.trim() ||
@@ -378,11 +378,10 @@ function Inicio() {
                                         <button
                                             type="button"
                                             key={pagina}
-                                            className={`pagina-numero ${
-                                                paginaActual === pagina
+                                            className={`pagina-numero ${paginaActual === pagina
                                                     ? "pagina-activa"
                                                     : ""
-                                            }`}
+                                                }`}
                                             aria-current={
                                                 paginaActual === pagina
                                                     ? "page"
