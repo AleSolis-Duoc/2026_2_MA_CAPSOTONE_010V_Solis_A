@@ -40,7 +40,12 @@ from schemas import ResenaCrear, ResenaRespuesta
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://ofimatch-cl.vercel.app",
+        "https://proyecto-apt-as-2026.vercel.app"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -201,15 +206,33 @@ def obtener_trabajador(trabajador_id: int, db: Session = Depends(obtener_db)):
 @app.post("/trabajadores", response_model=TrabajadorRespuesta)
 def crear_trabajador(
     trabajador: TrabajadorCrear,
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(obtener_db)
 ):
+    if usuario.tipo_usuario != "trabajador":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    if trabajador.usuario_id != usuario.id:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    existente = db.query(Trabajador).filter(
+        Trabajador.usuario_id == usuario.id
+    ).first()
+
+    if existente:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya existe un perfil de trabajador"
+        )
+
     nuevo_trabajador = Trabajador(
-        usuario_id=trabajador.usuario_id,
+        usuario_id=usuario.id,
         categoria_id=trabajador.categoria_id,
         nombre_publico=trabajador.nombre_publico,
         biografia=trabajador.biografia,
         ciudad=trabajador.ciudad,
-        disponible=trabajador.disponible
+        disponible=trabajador.disponible,
+        categoria_personalizada=trabajador.categoria_personalizada
     )
 
     db.add(nuevo_trabajador)
@@ -217,10 +240,13 @@ def crear_trabajador(
     db.refresh(nuevo_trabajador)
 
     return nuevo_trabajador
+
+
 @app.put("/trabajadores/{trabajador_id}", response_model=TrabajadorRespuesta)
 def actualizar_trabajador(
     trabajador_id: int,
     datos: TrabajadorCrear,
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(obtener_db)
 ):
     trabajador = db.query(Trabajador).filter(
@@ -233,12 +259,18 @@ def actualizar_trabajador(
             detail="Trabajador no encontrado"
         )
 
-    trabajador.usuario_id = datos.usuario_id
+    if usuario.tipo_usuario != "trabajador" or trabajador.usuario_id != usuario.id:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    if datos.usuario_id != usuario.id:
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
     trabajador.categoria_id = datos.categoria_id
     trabajador.nombre_publico = datos.nombre_publico
     trabajador.biografia = datos.biografia
     trabajador.ciudad = datos.ciudad
     trabajador.disponible = datos.disponible
+    trabajador.categoria_personalizada = datos.categoria_personalizada
 
     db.commit()
     db.refresh(trabajador)
@@ -249,25 +281,13 @@ def actualizar_trabajador(
 @app.delete("/trabajadores/{trabajador_id}")
 def eliminar_trabajador(
     trabajador_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(obtener_db)
 ):
-    trabajador = db.query(Trabajador).filter(
-        Trabajador.id == trabajador_id
-    ).first()
-
-    if trabajador is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Trabajador no encontrado"
-        )
-
-    db.delete(trabajador)
-    db.commit()
-
-    return {
-        "mensaje": "Trabajador eliminado correctamente"
-    }
-@app.post("/usuarios", response_model=UsuarioRespuesta)
+    raise HTTPException(
+        status_code=403,
+        detail="La eliminación de perfiles no está habilitada"
+    )
 def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
 
     if usuario.tipo_usuario not in ("cliente", "trabajador"):
