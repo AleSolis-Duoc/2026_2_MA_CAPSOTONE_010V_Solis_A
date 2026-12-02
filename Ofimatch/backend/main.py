@@ -1,6 +1,13 @@
 from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
+import os
+from io import BytesIO
+import cloudinary
+import cloudinary.uploader
 
+from fastapi import UploadFile, File
+from models import Portafolio
+from dotenv import load_dotenv
 
 class EstadoUsuario(BaseModel):
     activo: StrictBool
@@ -32,7 +39,14 @@ from security import (
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
+load_dotenv()
 
+cloudinary.config(
+    cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
+    api_key=os.getenv("CLOUDINARY_API_KEY"),
+    api_secret=os.getenv("CLOUDINARY_API_SECRET"),
+    secure=True
+)
 from schemas import ClientePerfilActualizar, ClientePerfilRespuesta
 from models import Resena
 from schemas import ResenaCrear, ResenaRespuesta
@@ -288,6 +302,7 @@ def eliminar_trabajador(
         status_code=403,
         detail="La eliminación de perfiles no está habilitada"
     )
+@app.post("/usuarios", response_model=UsuarioRespuesta)
 def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
 
     if usuario.tipo_usuario not in ("cliente", "trabajador"):
@@ -887,3 +902,197 @@ def obtener_mis_resenas(
     ).all()
 
     return [resena.reserva_id for resena in resenas]
+# PORTAFOLIO DE TRABAJADORES
+
+@app.get("/portafolios/{trabajador_id}")
+def obtener_portafolio(
+    trabajador_id: int,
+    db: Session = Depends(obtener_db)
+):
+    trabajador = db.query(Trabajador).join(
+        Usuario, Usuario.id == Trabajador.usuario_id
+    ).filter(
+        Trabajador.id == trabajador_id,
+        Usuario.activo.is_(True)
+    ).first()
+
+    if trabajador is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Trabajador no encontrado"
+        )
+
+    imagenes = db.query(Portafolio).filter(
+        Portafolio.trabajador_id == trabajador_id
+    ).order_by(Portafolio.id.desc()).all()
+
+    return [
+        {
+            "id": imagen.id,
+            "nombre": imagen.nombre,
+            "url": imagen.url
+        }
+        for imagen in imagenes
+    ]
+
+
+@app.post("/portafolios", status_code=201)
+def subir_imagen_portafolio(
+    archivo: UploadFile = File(...),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "trabajador":
+        raise HTTPException(
+            status_code=403,
+            detail="Acceso denegado"
+        )
+
+    trabajador = db.query(Trabajador).filter(
+        Trabajador.usuario_id == usuario.id
+    ).with_for_update().first()
+
+    if trabajador is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Perfil no encontrado"
+        )
+
+    cantidad = db.query(Portafolio).filter(
+        Portafolio.trabajador_id == trabajador.id
+    ).count()
+
+    if cantidad >= 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Máximo de 10 imágenes por portafolio"
+        )
+
+    formatos = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    ]
+
+    if archivo.content_type not in formatos:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato permitido: JPG, PNG o WEBP"
+        )
+
+    contenido = archivo.file.read(5 * 1024 * 1024 + 1)
+
+    if len(contenido) > 5 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="La imagen supera los 5 MB"
+        )
+
+    if not contenido:
+        raise HTTPException(
+            status_code=400,
+            detail="Archivo vacío"
+        )
+
+    try:
+        resultado = cloudinary.uploader.upload(
+            BytesIO(contenido),
+            folder=f"ofimatch/portafolios/{trabajador.id}",
+            resource_type="image",
+            allowed_formats=["jpg", "jpeg", "png", "webp"]
+        )
+
+    except Exception as e:
+        print("ERROR CLOUDINARY:", str(e), flush=True)
+
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo subir la imagen a Cloudinary"
+        )
+    imagen = Portafolio(
+        trabajador_id=trabajador.id,
+        nombre=(archivo.filename or "imagen")[:255],
+        url=resultado["secure_url"],
+        public_id=resultado["public_id"]
+    )
+
+    try:
+        db.add(imagen)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+
+        try:
+            cloudinary.uploader.destroy(
+                resultado["public_id"]
+            )
+        except Exception:
+            pass
+
+        raise HTTPException(
+            status_code=500,
+            detail="No se pudo guardar la imagen"
+        )
+
+    db.refresh(imagen)
+
+    return {
+        "id": imagen.id,
+        "nombre": imagen.nombre,
+        "url": imagen.url
+    }
+
+
+@app.delete("/portafolios/{imagen_id}")
+def eliminar_imagen_portafolio(
+    imagen_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(obtener_db)
+):
+    if usuario.tipo_usuario != "trabajador":
+        raise HTTPException(
+            status_code=403,
+            detail="Acceso denegado"
+        )
+
+    trabajador = db.query(Trabajador).filter(
+        Trabajador.usuario_id == usuario.id
+    ).with_for_update().first()
+
+    if trabajador is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Perfil no encontrado"
+        )
+
+    imagen = db.query(Portafolio).filter(
+        Portafolio.id == imagen_id,
+        Portafolio.trabajador_id == trabajador.id
+    ).first()
+
+    if imagen is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Imagen no encontrada"
+        )
+
+    try:
+        resultado = cloudinary.uploader.destroy(
+            imagen.public_id,
+            invalidate=True
+        )
+
+        if resultado.get("result") not in ("ok", "not found"):
+            raise RuntimeError("Error al eliminar")
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo eliminar la imagen de Cloudinary"
+        )
+
+    db.delete(imagen)
+    db.commit()
+
+    return {"mensaje": "Imagen eliminada correctamente"}

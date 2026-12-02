@@ -101,3 +101,29 @@ class Resena(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+class Portafolio(Base):
+    __tablename__ = "portafolios"
+
+    id = Column(Integer, primary_key=True)
+
+    trabajador_id = Column(
+        Integer,
+        ForeignKey("trabajadores.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    nombre = Column(String(255), nullable=False)
+
+    url = Column(Text, nullable=False)
+
+    public_id = Column(
+        Text,
+        nullable=False,
+        unique=True
+    )
+
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )

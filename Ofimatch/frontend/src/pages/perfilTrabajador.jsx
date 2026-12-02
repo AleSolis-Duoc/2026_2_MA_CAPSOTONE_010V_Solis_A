@@ -10,15 +10,29 @@ function PerfilTrabajador() {
     const [trabajador, setTrabajador] = useState(null);
     const [imagenes, setImagenes] = useState([]);
     const [imagenSeleccionada, setImagenSeleccionada] = useState(null);
+    const [subiendo, setSubiendo] = useState(false);
+    const [errorPortafolio, setErrorPortafolio] = useState("");
+    const [errorPerfil, setErrorPerfil] = useState("");
+    const [cargandoPortafolio, setCargandoPortafolio] = useState(true);
 
     const usuario = JSON.parse(
         localStorage.getItem("usuario")
     );
 
+    const esPropietario =
+        usuario?.tipo_usuario === "trabajador" &&
+        usuario?.usuario_id === trabajador?.usuario_id;
+
     // Obtener información del trabajador
     useEffect(() => {
 
         let url = null;
+        let cancelado = false;
+
+        setTrabajador(null);
+        setErrorPerfil("");
+        setImagenes([]);
+        setImagenSeleccionada(null);
 
         if (trabajadorId) {
             url = `${API_URL}/trabajadores/${trabajadorId}`;
@@ -26,7 +40,10 @@ function PerfilTrabajador() {
             url = `${API_URL}/trabajadores/usuario/${usuario.usuario_id}`;
         }
 
-        if (!url) return;
+        if (!url) {
+            setErrorPerfil("No se pudo identificar el perfil.");
+            return;
+        }
 
         fetch(url)
             .then((respuesta) => {
@@ -38,68 +55,215 @@ function PerfilTrabajador() {
                 return respuesta.json();
             })
             .then((datos) => {
-                setTrabajador(datos);
+                if (!cancelado) {
+                    setTrabajador(datos);
+                }
             })
             .catch((error) => {
-                console.error("Error al obtener trabajador:", error);
+                if (!cancelado) {
+                    setErrorPerfil(error.message);
+                }
             });
 
-    }, [trabajadorId]);
+        return () => {
+            cancelado = true;
+        };
+
+    }, [trabajadorId, usuario?.usuario_id]);
 
 
-    // Cargar portafolio guardado
+    // Cargar portafolio desde PostgreSQL
     useEffect(() => {
 
         if (!trabajador) return;
 
-        const guardadas = localStorage.getItem(
-            `portfolio_${trabajador.id}`
-        );
+        let cancelado = false;
 
-        setImagenes(guardadas ? JSON.parse(guardadas) : []);
+        setImagenes([]);
+        setErrorPortafolio("");
+        setCargandoPortafolio(true);
+
+        fetch(`${API_URL}/portafolios/${trabajador.id}`)
+            .then((respuesta) => {
+
+                if (!respuesta.ok) {
+                    throw new Error("No se pudo cargar el portafolio");
+                }
+
+                return respuesta.json();
+            })
+            .then((datos) => {
+                if (!cancelado) {
+                    setImagenes(datos);
+                }
+            })
+            .catch((error) => {
+                if (!cancelado) {
+                    setErrorPortafolio(error.message);
+                }
+            })
+            .finally(() => {
+                if (!cancelado) {
+                    setCargandoPortafolio(false);
+                }
+            });
+
+        return () => {
+            cancelado = true;
+        };
 
     }, [trabajador]);
 
 
-    // Seleccionar imágenes
-    const seleccionarImagenes = (e) => {
+    // Subir imágenes a Cloudinary
+    const seleccionarImagenes = async (e) => {
 
-        if (!trabajador) return;
+        if (!esPropietario || subiendo) return;
 
         const archivos = Array.from(e.target.files);
 
-        archivos.forEach((archivo) => {
+        e.target.value = "";
 
-            const lector = new FileReader();
+        if (archivos.length === 0) return;
 
-            lector.onload = () => {
+        if (imagenes.length + archivos.length > 10) {
+            alert("Puedes tener un máximo de 10 imágenes.");
+            return;
+        }
 
-                const nuevaImagen = {
-                    nombre: archivo.name,
-                    url: lector.result
-                };
+        const formatosPermitidos = [
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+        ];
 
-                setImagenes((anteriores) => {
+        for (const archivo of archivos) {
 
-                    const nuevasImagenes = [
-                        ...anteriores,
-                        nuevaImagen
-                    ];
+            if (!formatosPermitidos.includes(archivo.type)) {
+                alert("Solo se permiten imágenes JPG, PNG y WEBP.");
+                return;
+            }
 
-                    localStorage.setItem(
-                        `portfolio_${trabajador.id}`,
-                        JSON.stringify(nuevasImagenes)
+            if (archivo.size > 5 * 1024 * 1024) {
+                alert("Cada imagen debe pesar como máximo 5 MB.");
+                return;
+            }
+
+        }
+
+        setSubiendo(true);
+        setErrorPortafolio("");
+
+        try {
+
+            for (const archivo of archivos) {
+
+                const formulario = new FormData();
+
+                formulario.append("archivo", archivo);
+
+                const respuesta = await fetch(
+                    `${API_URL}/portafolios`,
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${usuario.access_token}`
+                        },
+                        body: formulario
+                    }
+                );
+
+                const datos = await respuesta.json();
+
+                if (!respuesta.ok) {
+                    throw new Error(
+                        datos.detail || "Error al subir imagen"
                     );
+                }
 
-                    return nuevasImagenes;
-                });
+                setImagenes((anteriores) => [
+                    datos,
+                    ...anteriores
+                ]);
 
-            };
+            }
 
-            lector.readAsDataURL(archivo);
-        });
+        } catch (error) {
+
+            setErrorPortafolio(error.message);
+
+        } finally {
+
+            setSubiendo(false);
+
+        }
 
     };
+
+
+    // Eliminar imagen del portafolio
+    const eliminarImagen = async (imagenId) => {
+
+        if (!esPropietario || subiendo) return;
+
+        if (!window.confirm("¿Deseas eliminar esta imagen?")) {
+            return;
+        }
+
+        setSubiendo(true);
+        setErrorPortafolio("");
+
+        try {
+
+            const respuesta = await fetch(
+                `${API_URL}/portafolios/${imagenId}`,
+                {
+                    method: "DELETE",
+                    headers: {
+                        Authorization: `Bearer ${usuario.access_token}`
+                    }
+                }
+            );
+
+            const datos = await respuesta.json();
+
+            if (!respuesta.ok) {
+                throw new Error(
+                    datos.detail || "Error al eliminar imagen"
+                );
+            }
+
+            setImagenes((anteriores) =>
+                anteriores.filter(
+                    (imagen) => imagen.id !== imagenId
+                )
+            );
+
+            setImagenSeleccionada(null);
+
+        } catch (error) {
+
+            setErrorPortafolio(error.message);
+
+        } finally {
+
+            setSubiendo(false);
+
+        }
+
+    };
+
+
+    if (errorPerfil) {
+
+        return (
+            <main className="perfil-trabajador">
+                <p>{errorPerfil}</p>
+                <Link to="/">Volver al inicio</Link>
+            </main>
+        );
+
+    }
 
 
     if (!trabajador) {
@@ -205,47 +369,116 @@ function PerfilTrabajador() {
                         <p>Una muestra de los trabajos de este profesional.</p>
                     </div>
 
-                    {!trabajadorId && (
+                    {esPropietario && (
                         <label className="portfolio-upload-button">
-                            <span>+ Agregar imágenes</span>
+
+                            <span>
+                                {subiendo
+                                    ? "Procesando..."
+                                    : "+ Agregar imágenes"}
+                            </span>
+
                             <input
                                 type="file"
-                                accept="image/*"
+                                accept="image/jpeg,image/png,image/webp"
                                 multiple
+                                disabled={
+                                    subiendo ||
+                                    cargandoPortafolio ||
+                                    imagenes.length >= 10
+                                }
                                 onChange={seleccionarImagenes}
                             />
+
                         </label>
                     )}
 
                 </div>
 
-                {imagenes.length === 0 ? (
-                    <p className="portfolio-vacio">
-                        Este trabajador todavía no tiene imágenes en su portafolio.
+
+                {errorPortafolio && (
+                    <p style={{ color: "#b91c1c" }}>
+                        {errorPortafolio}
                     </p>
+                )}
+
+
+                {esPropietario && (
+                    <p style={{
+                        color: "#666",
+                        fontSize: "14px"
+                    }}>
+                        {imagenes.length}/10 imágenes · Máximo 5 MB por imagen
+                    </p>
+                )}
+
+
+                {cargandoPortafolio ? (
+
+                    <p>Cargando portafolio...</p>
+
+                ) : imagenes.length === 0 ? (
+
+                    <p className="portfolio-vacio">
+                        {errorPortafolio
+                            ? "Portafolio no disponible."
+                            : "Este trabajador todavía no tiene imágenes en su portafolio."}
+                    </p>
+
                 ) : (
+
                     <div className="portfolio-grid">
 
-                        {imagenes.map((imagen, index) => (
+                        {imagenes.map((imagen) => (
 
-                            <button
-                                className="portfolio-item"
-                                key={index}
-                                type="button"
-                                onClick={() => setImagenSeleccionada(imagen.url)}
-                                aria-label={`Ver imagen: ${imagen.nombre}`}
-                            >
-                                <img
-                                    src={imagen.url}
-                                    alt={imagen.nombre}
-                                    loading="lazy"
-                                />
-                            </button>
+                            <div key={imagen.id}>
+
+                                <button
+                                    className="portfolio-item"
+                                    type="button"
+                                    onClick={() =>
+                                        setImagenSeleccionada(imagen.url)
+                                    }
+                                    aria-label={`Ver imagen: ${imagen.nombre}`}
+                                    style={{ width: "100%" }}
+                                >
+
+                                    <img
+                                        src={imagen.url}
+                                        alt={imagen.nombre}
+                                        loading="lazy"
+                                    />
+
+                                </button>
+
+                                {esPropietario && (
+                                    <button
+                                        type="button"
+                                        disabled={subiendo}
+                                        onClick={() =>
+                                            eliminarImagen(imagen.id)
+                                        }
+                                        style={{
+                                            background: "transparent",
+                                            border: "none",
+                                            color: "#b91c1c",
+                                            cursor: "pointer",
+                                            padding: "8px 0",
+                                            fontSize: "13px"
+                                        }}
+                                    >
+                                        Eliminar imagen
+                                    </button>
+                                )}
+
+                            </div>
 
                         ))}
 
                     </div>
+
                 )}
+
 
                 {imagenSeleccionada && (
 
@@ -278,7 +511,6 @@ function PerfilTrabajador() {
 
             {/* Reseñas y calificaciones */}
             <ResenasTrabajador trabajadorId={trabajador.id} />
-
 
         </main>
 
