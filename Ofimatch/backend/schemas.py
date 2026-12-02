@@ -102,3 +102,9 @@ class ResenaRespuesta(ResenaCrear):
 
     class Config:
         from_attributes = True
+
+class TrabajadorPerfilActualizar(BaseModel):
+    nombre_publico: str = Field(min_length=1, max_length=100)
+    biografia: str = Field(max_length=2000)
+    ciudad: str = Field(max_length=100)
+    disponible: bool

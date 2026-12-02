@@ -15,6 +15,7 @@ class Usuario(Base):
     telefono = Column(String(20))
     tipo_usuario = Column(String(15), nullable=False)
     activo = Column(Boolean, nullable=False, default=True)
+    ultima_actividad = Column(DateTime(timezone=True))
     fecha_registro = Column(DateTime, server_default=func.now())
 
 
@@ -29,6 +30,8 @@ class Trabajador(Base):
     ciudad = Column(String(100))
     disponible = Column(Boolean, default=True)
     categoria_personalizada = Column(String(100))
+    foto_perfil = Column(Text)
+    foto_perfil_public_id = Column(Text)
 
 
 class Cliente(Base):

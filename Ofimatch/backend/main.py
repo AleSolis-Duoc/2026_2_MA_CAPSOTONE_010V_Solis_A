@@ -207,6 +207,7 @@ def obtener_trabajador(trabajador_id: int, db: Session = Depends(obtener_db)):
     return {
     "id": trabajador.id,
     "usuario_id": trabajador.usuario_id,
+    "foto_perfil": trabajador.foto_perfil,
     "nombre_publico": trabajador.nombre_publico,
     "nombre": f"{usuario.nombre} {usuario.apellido}",
     "categoria": nombre_categoria,
@@ -504,6 +505,8 @@ def obtener_trabajador_por_usuario(
     return {
     "id": trabajador.id,
     "usuario_id": trabajador.usuario_id,
+    "foto_perfil": trabajador.foto_perfil,
+    "nombre_publico": trabajador.nombre_publico,
     "nombre": f"{usuario.nombre} {usuario.apellido}",
     "telefono": usuario.telefono,
     "categoria": nombre_categoria,
@@ -1096,3 +1099,55 @@ def eliminar_imagen_portafolio(
     db.commit()
 
     return {"mensaje": "Imagen eliminada correctamente"}
+
+from schemas import TrabajadorPerfilActualizar
+
+@app.put("/trabajadores/me/perfil")
+def editar_mi_perfil(datos: TrabajadorPerfilActualizar, usuario: Usuario = Depends(obtener_usuario_actual), db: Session = Depends(obtener_db)):
+    if usuario.tipo_usuario != "trabajador":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+    trabajador = db.query(Trabajador).filter(Trabajador.usuario_id == usuario.id).first()
+    if trabajador is None:
+        raise HTTPException(status_code=404, detail="Perfil no encontrado")
+    if not datos.nombre_publico.strip():
+        raise HTTPException(status_code=400, detail="Ingrese un nombre público")
+    trabajador.nombre_publico = datos.nombre_publico.strip()
+    trabajador.biografia = datos.biografia.strip()
+    trabajador.ciudad = datos.ciudad.strip()
+    trabajador.disponible = datos.disponible
+    db.commit()
+    return {"nombre_publico": trabajador.nombre_publico, "biografia": trabajador.biografia, "ciudad": trabajador.ciudad, "disponible": trabajador.disponible}
+
+@app.post("/trabajadores/me/foto")
+def cambiar_foto_perfil(archivo: UploadFile = File(...), usuario: Usuario = Depends(obtener_usuario_actual), db: Session = Depends(obtener_db)):
+    if usuario.tipo_usuario != "trabajador":
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+    trabajador = db.query(Trabajador).filter(Trabajador.usuario_id == usuario.id).with_for_update().first()
+    if trabajador is None:
+        raise HTTPException(status_code=404, detail="Perfil no encontrado")
+    contenido = archivo.file.read(5 * 1024 * 1024 + 1)
+    if archivo.content_type not in ("image/jpeg", "image/png", "image/webp") or not contenido or len(contenido) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Seleccione una imagen JPG, PNG o WEBP de hasta 5 MB")
+    anterior = trabajador.foto_perfil_public_id
+    try:
+        resultado = cloudinary.uploader.upload(BytesIO(contenido), folder="ofimatch/perfiles", resource_type="image", allowed_formats=["jpg", "jpeg", "png", "webp"])
+    except Exception:
+        raise HTTPException(status_code=502, detail="No se pudo subir la foto de perfil")
+    url = resultado["secure_url"]
+    trabajador.foto_perfil = url
+    trabajador.foto_perfil_public_id = resultado["public_id"]
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            cloudinary.uploader.destroy(resultado["public_id"])
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail="No se pudo guardar la foto")
+    if anterior:
+        try:
+            cloudinary.uploader.destroy(anterior, invalidate=True)
+        except Exception:
+            pass
+    return {"foto_perfil": url}

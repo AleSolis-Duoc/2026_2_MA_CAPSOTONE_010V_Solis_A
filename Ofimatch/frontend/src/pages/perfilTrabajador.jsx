@@ -6,6 +6,10 @@ import { API_URL } from "../services/api";
 function PerfilTrabajador() {
 
     const { trabajadorId } = useParams();
+    const [edicion, setEdicion] = useState(null);
+    const [guardando, setGuardando] = useState(false);
+    const [mensajeEdicion, setMensajeEdicion] = useState("");
+
 
     const [trabajador, setTrabajador] = useState(null);
     const [imagenes, setImagenes] = useState([]);
@@ -112,7 +116,7 @@ function PerfilTrabajador() {
             cancelado = true;
         };
 
-    }, [trabajador]);
+    }, [trabajador?.id]);
 
 
     // Subir imágenes a Cloudinary
@@ -254,6 +258,40 @@ function PerfilTrabajador() {
     };
 
 
+    const guardarPerfil = async (e) => {
+        e.preventDefault();
+        setGuardando(true);
+        setMensajeEdicion("");
+        try {
+            const respuesta = await fetch(`${API_URL}/trabajadores/me/perfil`, {
+                method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${usuario.access_token}` },
+                body: JSON.stringify(edicion)
+            });
+            const datos = await respuesta.json();
+            if (!respuesta.ok) throw new Error(typeof datos.detail === "string" ? datos.detail : "No se pudo guardar el perfil");
+            setTrabajador(prev => ({...prev, ...datos}));
+            setEdicion(null);
+            setMensajeEdicion("Perfil actualizado correctamente.");
+        } catch (error) { setMensajeEdicion(error.message); }
+        finally { setGuardando(false); }
+    };
+    const cambiarFoto = async (e) => {
+        const archivo = e.target.files[0];
+        e.target.value = "";
+        if (!archivo) return;
+        setGuardando(true);
+        setMensajeEdicion("");
+        try {
+            const body = new FormData(); body.append("archivo", archivo);
+            const respuesta = await fetch(`${API_URL}/trabajadores/me/foto`, {method: "POST", headers: {Authorization: `Bearer ${usuario.access_token}`}, body});
+            const datos = await respuesta.json();
+            if (!respuesta.ok) throw new Error(typeof datos.detail === "string" ? datos.detail : "No se pudo subir la foto");
+            setTrabajador(prev => ({...prev, ...datos}));
+            setMensajeEdicion("Foto actualizada correctamente.");
+        } catch (error) { setMensajeEdicion(error.message); }
+        finally { setGuardando(false); }
+    };
+
     if (errorPerfil) {
 
         return (
@@ -282,6 +320,10 @@ function PerfilTrabajador() {
         <main className="perfil-trabajador">
 
             <section className="perfil-header">
+                <div style={{flexShrink: 0}}>
+                    {trabajador.foto_perfil ? <img src={trabajador.foto_perfil} alt="Foto de perfil" style={{width: 110, height: 110, borderRadius: "50%", objectFit: "cover"}} /> : <div style={{width:110,height:110,borderRadius:"50%",background:"#e1edfa",display:"grid",placeItems:"center",fontSize:36,color:"#1d5fa7"}}>{(trabajador.nombre_publico || trabajador.nombre || "?").charAt(0).toUpperCase()}</div>}
+                    {esPropietario && <label className="portfolio-upload-button"><span>Cambiar foto</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={guardando} onChange={cambiarFoto}/></label>}
+                </div>
 
                 <div>
 
@@ -360,6 +402,17 @@ function PerfilTrabajador() {
             </section>
 
 
+            {esPropietario && <section className="portfolio">
+                <button className="reservas-button" disabled={guardando} onClick={() => setEdicion(edicion ? null : {nombre_publico: trabajador.nombre_publico || trabajador.nombre, biografia: trabajador.biografia || "", ciudad: trabajador.ciudad || "", disponible: !!trabajador.disponible})}>{edicion ? "Cancelar edición" : "Editar perfil"}</button>
+                {mensajeEdicion && <p role="status">{mensajeEdicion}</p>}
+                {edicion && <form onSubmit={guardarPerfil} style={{display:"grid",gap:12,marginTop:16,maxWidth:600}}>
+                    <label>Nombre público<input style={{display:"block",width:"100%",padding:8}} required maxLength={100} value={edicion.nombre_publico} onChange={e=>setEdicion({...edicion,nombre_publico:e.target.value})}/></label>
+                    <label>Descripción<textarea style={{display:"block",width:"100%",padding:8}} rows={5} maxLength={2000} value={edicion.biografia} onChange={e=>setEdicion({...edicion,biografia:e.target.value})}/></label>
+                    <label>Ciudad<input style={{display:"block",width:"100%",padding:8}} maxLength={100} value={edicion.ciudad} onChange={e=>setEdicion({...edicion,ciudad:e.target.value})}/></label>
+                    <label><input type="checkbox" checked={edicion.disponible} onChange={e=>setEdicion({...edicion,disponible:e.target.checked})}/> Disponible para reservas</label>
+                    <button className="reservas-button" disabled={guardando} type="submit">{guardando ? "Guardando..." : "Guardar cambios"}</button>
+                </form>}
+            </section>}
             <section className="portfolio">
 
                 <div className="portfolio-header">
