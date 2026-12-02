@@ -151,7 +151,8 @@ def obtener_trabajadores_detalle(db: Session = Depends(obtener_db)):
                 t.categoria_personalizada,
                 t.biografia,
                 t.ciudad,
-                t.disponible
+                t.disponible,
+                t.foto_perfil
             FROM trabajadores t
             JOIN usuarios u ON u.id = t.usuario_id
             LEFT JOIN categorias c ON c.id = t.categoria_id
@@ -174,6 +175,7 @@ def obtener_trabajadores_detalle(db: Session = Depends(obtener_db)):
             "categoria": categoria,
             "ciudad": fila.ciudad,
             "descripcion": fila.biografia,
+            "foto_perfil": fila.foto_perfil,
             "disponible": fila.disponible
         })
 

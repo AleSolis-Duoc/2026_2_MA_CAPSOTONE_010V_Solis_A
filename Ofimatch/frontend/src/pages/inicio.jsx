@@ -118,37 +118,21 @@ function Inicio() {
 
     return (
         <main className="home home-nueva">
-            <div className="hero-imagenes-fondo" aria-hidden="true">
-                <div className="imagen-flotante imagen-1">
-                    <img
-                        src="https://images.unsplash.com/photo-1679621550970-32d6587b62c4?auto=format&fit=crop&w=500&q=80"
-                        alt=""
-                    />
-                </div>
-
-                <div className="imagen-flotante imagen-2">
-                    <img
-                        src="https://frisor.ua/images/statti/vypadenie_volos/vypadenie_volos_04.jpg"
-                        alt=""
-                    />
-                </div>
-
-                <div className="imagen-flotante imagen-3">
-                    <img
-                        src="https://static.tildacdn.net/tild6536-3064-4137-a465-346131363663/_.png"
-                        alt=""
-                    />
-                </div>
-
-                <div className="imagen-flotante imagen-4">
-                    <img
-                        src="https://images.unsplash.com/photo-1726671848984-98d836437f3a?auto=format&fit=crop&w=500&q=80"
-                        alt=""
-                    />
-                </div>
-            </div>
-
             <section className="hero hero-nueva">
+                <div className="hero-imagenes-fondo" aria-hidden="true">
+                    <div className="imagen-flotante imagen-1"><img src="https://images.unsplash.com/photo-1679621550970-32d6587b62c4?auto=format&fit=crop&w=500&q=80" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-2"><img src="https://frisor.ua/images/statti/vypadenie_volos/vypadenie_volos_04.jpg" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-3"><img src="https://static.tildacdn.net/tild6536-3064-4137-a465-346131363663/_.png" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-4"><img src="https://images.unsplash.com/photo-1726671848984-98d836437f3a?auto=format&fit=crop&w=500&q=80" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-5"><img src="https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-6"><img src="https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-7"><img src="https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-8"><img src="https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-9"><img src="https://images.unsplash.com/photo-1487412912498-0447578fcca8?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-10"><img src="https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-11"><img src="https://images.unsplash.com/photo-1516975080664-ed2fc6a32937?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                    <div className="imagen-flotante imagen-12"><img src="https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=400&q=75" alt="" onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }} /></div>
+                </div>
                 <span className="hero-tag">
                     OFIMATCH · SERVICIOS INDEPENDIENTES
                 </span>
@@ -321,13 +305,19 @@ function Inicio() {
                                         key={p.id}
                                     >
                                         <div className="profesional-card-contenido">
-                                            <h3>
-                                                {p.nombre || "Profesional sin nombre"}
-                                            </h3>
-
-                                            <span className="profesional-categoria">
-                                                {p.categoria || "Oficio no indicado"}
-                                            </span>
+                                            <div className="profesional-identidad">
+                                                <div className="profesional-avatar">
+                                                    <span aria-hidden="true">{(p.nombre || "P").trim().split(/\s+/).slice(0, 2).map(n => n[0]).join("").toUpperCase()}</span>
+                                                    {p.foto_perfil && <img src={p.foto_perfil} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                                                </div>
+                                                <div className="profesional-identidad-texto">
+                                                    <h3>{p.nombre || "Profesional sin nombre"}</h3>
+                                                    <span className="profesional-categoria">{p.categoria || "Oficio no indicado"}</span>
+                                                    <span className={`profesional-disponibilidad ${p.disponible === true ? "disponible" : "no-disponible"}`}>
+                                                        ● {p.disponible === true ? "Disponible" : p.disponible === false ? "No disponible" : "Disponibilidad no indicada"}
+                                                    </span>
+                                                </div>
+                                            </div>
 
                                             <p className="profesional-ubicacion">
                                                 <span aria-hidden="true">⌖ </span>
