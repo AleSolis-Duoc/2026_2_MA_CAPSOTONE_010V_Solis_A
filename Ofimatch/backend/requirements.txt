@@ -6,3 +6,5 @@ python-dotenv==1.2.1
 pydantic==2.13.5
 pwdlib[argon2]
 PyJWT
+cloudinary
+python-multipart
