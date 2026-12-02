@@ -12,6 +12,9 @@ from dotenv import load_dotenv
 class EstadoUsuario(BaseModel):
     activo: StrictBool
 
+class AutorizacionUsuario(BaseModel):
+    estado: str
+
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from models import Reserva
@@ -65,6 +68,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def registrar_evento(db, usuario_id, evento, detalle=None):
+    db.execute(text("INSERT INTO historial_actividad (usuario_id, evento, detalle) VALUES (:id, :evento, :detalle)"), {"id": usuario_id, "evento": evento, "detalle": detalle})
+
+
+def estado_cuenta(db, usuario_id):
+    return db.execute(text("SELECT estado_autorizacion FROM usuarios WHERE id=:id"), {"id": usuario_id}).scalar()
+
+
 def obtener_db():
     db = SessionLocal()
 
@@ -104,8 +115,8 @@ def obtener_usuario_actual(
             detail="Usuario no encontrado"
         )
 
-    if not usuario.activo:
-        raise HTTPException(status_code=401, detail="Cuenta suspendida")
+    if not usuario.activo or estado_cuenta(db, usuario.id) != "autorizado":
+        raise HTTPException(status_code=401, detail="Cuenta no autorizada o suspendida")
 
     return usuario
 
@@ -328,11 +339,14 @@ def crear_usuario(usuario: UsuarioCrear, db: Session = Depends(obtener_db)):
         email=usuario.email,
         password=hash_password(usuario.password),
         telefono=usuario.telefono,
-        tipo_usuario=usuario.tipo_usuario
+        tipo_usuario=usuario.tipo_usuario,
+        activo=False
     )
 
     db.add(nuevo_usuario)
     db.flush()
+    db.execute(text("UPDATE usuarios SET estado_autorizacion='pendiente' WHERE id=:id"), {"id": nuevo_usuario.id})
+    registrar_evento(db, nuevo_usuario.id, "Registro de cuenta")
 
     if usuario.tipo_usuario == "trabajador":
 
@@ -385,8 +399,12 @@ def login(datos: LoginDatos, db: Session = Depends(obtener_db)):
             detail="Correo o contraseña incorrectos"
         )
 
-    if not usuario.activo:
-        raise HTTPException(status_code=403, detail="Cuenta suspendida")
+    estado = estado_cuenta(db, usuario.id)
+    if not usuario.activo or estado != "autorizado":
+        raise HTTPException(status_code=403, detail={"pendiente": "Cuenta pendiente de autorización", "rechazado": "Cuenta rechazada"}.get(estado, "Cuenta suspendida"))
+    db.execute(text("UPDATE usuarios SET ultima_actividad=NOW() WHERE id=:id"), {"id": usuario.id})
+    registrar_evento(db, usuario.id, "Inicio de sesión")
+    db.commit()
 
     token = crear_token(usuario.id)
 
@@ -405,47 +423,65 @@ def obtener_admin(usuario: Usuario = Depends(obtener_usuario_actual)):
     return usuario
 
 
+@app.post("/usuarios/actividad")
+def actividad(usuario: Usuario = Depends(obtener_usuario_actual), db: Session = Depends(obtener_db)):
+    db.execute(text("UPDATE usuarios SET ultima_actividad=NOW() WHERE id=:id AND activo=TRUE AND estado_autorizacion='autorizado'"), {"id": usuario.id})
+    db.commit()
+    return {"ok": True}
+
+
 @app.get("/admin/estadisticas")
-def obtener_estadisticas(
-    admin: Usuario = Depends(obtener_admin),
-    db: Session = Depends(obtener_db)
-):
-    return {
-        "usuarios": db.query(Usuario).count(),
-        "trabajadores": db.query(Usuario).filter(Usuario.tipo_usuario == "trabajador").count(),
-        "clientes": db.query(Usuario).filter(Usuario.tipo_usuario == "cliente").count(),
-        "reservas": db.query(Reserva).count()
-    }
+def obtener_estadisticas(admin: Usuario = Depends(obtener_admin), db: Session = Depends(obtener_db)):
+    datos = db.execute(text("""SELECT COUNT(*) AS usuarios,
+        COUNT(*) FILTER (WHERE tipo_usuario='trabajador') AS trabajadores,
+        COUNT(*) FILTER (WHERE tipo_usuario='cliente') AS clientes,
+        COUNT(*) FILTER (WHERE estado_autorizacion='pendiente') AS pendientes,
+        COUNT(*) FILTER (WHERE estado_autorizacion='suspendido') AS suspendidos,
+        COUNT(*) FILTER (WHERE activo AND estado_autorizacion='autorizado' AND ultima_actividad > NOW()-INTERVAL '45 seconds') AS conectados
+        FROM usuarios""")).mappings().one()
+    return {**dict(datos), "reservas": db.query(Reserva).count()}
 
 
 @app.get("/admin/usuarios")
-def listar_usuarios(
-    admin: Usuario = Depends(obtener_admin),
-    db: Session = Depends(obtener_db)
-):
-    return [
-        {"id": u.id, "nombre": f"{u.nombre} {u.apellido}",
-         "email": u.email, "tipo_usuario": u.tipo_usuario,
-         "fecha_registro": u.fecha_registro, "activo": u.activo}
-        for u in db.query(Usuario).order_by(Usuario.id.desc()).all()
-    ]
+def listar_usuarios(admin: Usuario = Depends(obtener_admin), db: Session = Depends(obtener_db)):
+    filas = db.execute(text("""SELECT id, nombre || ' ' || apellido AS nombre, email, tipo_usuario, fecha_registro, activo, estado_autorizacion, ultima_actividad,
+        COALESCE(activo AND estado_autorizacion='autorizado' AND ultima_actividad > NOW()-INTERVAL '45 seconds', FALSE) AS conectado
+        FROM usuarios ORDER BY id DESC""")).mappings().all()
+    return [dict(f) for f in filas]
 
 
-@app.put("/admin/usuarios/{usuario_id}/estado")
-def cambiar_estado_usuario(
-    usuario_id: int,
-    datos: EstadoUsuario,
-    admin: Usuario = Depends(obtener_admin),
-    db: Session = Depends(obtener_db)
-):
+def aplicar_autorizacion(db, admin, usuario_id, estado):
     usuario = db.query(Usuario).filter(Usuario.id == usuario_id).with_for_update().first()
     if usuario is None:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     if usuario.tipo_usuario == "admin":
         raise HTTPException(status_code=403, detail="No se puede modificar una cuenta administradora")
-    usuario.activo = datos.activo
+    anterior = estado_cuenta(db, usuario_id)
+    permitidos = {"pendiente": {"autorizado", "rechazado"}, "autorizado": {"suspendido"}, "suspendido": {"autorizado"}, "rechazado": {"autorizado"}}
+    if estado not in permitidos.get(anterior, set()):
+        raise HTTPException(status_code=400, detail="Cambio de estado no permitido")
+    usuario.activo = estado == "autorizado"
+    db.execute(text("UPDATE usuarios SET estado_autorizacion=:estado, ultima_actividad=NULL WHERE id=:id"), {"estado": estado, "id": usuario_id})
+    registrar_evento(db, admin.id, "Cambio de autorización", f"Cuenta #{usuario_id}: {anterior} → {estado}")
     db.commit()
-    return {"id": usuario.id, "activo": usuario.activo}
+    return {"id": usuario_id, "activo": usuario.activo, "estado_autorizacion": estado}
+
+
+@app.put("/admin/usuarios/{usuario_id}/autorizacion")
+def autorizar_usuario(usuario_id: int, datos: AutorizacionUsuario, admin: Usuario = Depends(obtener_admin), db: Session = Depends(obtener_db)):
+    return aplicar_autorizacion(db, admin, usuario_id, datos.estado)
+
+
+@app.put("/admin/usuarios/{usuario_id}/estado")
+def cambiar_estado_usuario(usuario_id: int, datos: EstadoUsuario, admin: Usuario = Depends(obtener_admin), db: Session = Depends(obtener_db)):
+    return aplicar_autorizacion(db, admin, usuario_id, "autorizado" if datos.activo else "suspendido")
+
+
+@app.get("/admin/historial")
+def historial(admin: Usuario = Depends(obtener_admin), db: Session = Depends(obtener_db)):
+    filas = db.execute(text("""SELECT h.id, h.fecha, h.evento, h.detalle, COALESCE(u.nombre || ' ' || u.apellido, 'Usuario') AS nombre
+        FROM historial_actividad h LEFT JOIN usuarios u ON u.id=h.usuario_id ORDER BY h.id DESC LIMIT 50""")).mappings().all()
+    return [dict(f) for f in filas]
 
 
 @app.get("/categorias")
@@ -648,6 +684,7 @@ def crear_reserva(
     )
 
     db.add(reserva)
+    registrar_evento(db, usuario.id, "Solicitud de reserva")
     db.commit()
     db.refresh(reserva)
 
@@ -786,7 +823,7 @@ def actualizar_estado_reserva(
         raise HTTPException(status_code=400, detail="El servicio aún no termina")
 
     reserva.estado = nuevo_estado
-
+    registrar_evento(db, usuario.id, "Cambio de reserva", nuevo_estado)
     db.commit()
     db.refresh(reserva)
 
@@ -841,6 +878,7 @@ def crear_resena(
     )
 
     db.add(resena)
+    registrar_evento(db, usuario.id, "Publicó una reseña")
     db.commit()
     db.refresh(resena)
 
@@ -1021,6 +1059,7 @@ def subir_imagen_portafolio(
 
     try:
         db.add(imagen)
+        registrar_evento(db, usuario.id, "Subió imagen al portafolio")
         db.commit()
 
     except Exception:
@@ -1115,6 +1154,7 @@ def editar_mi_perfil(datos: TrabajadorPerfilActualizar, usuario: Usuario = Depen
     trabajador.biografia = datos.biografia.strip()
     trabajador.ciudad = datos.ciudad.strip()
     trabajador.disponible = datos.disponible
+    registrar_evento(db, usuario.id, "Editó perfil de trabajador")
     db.commit()
     return {"nombre_publico": trabajador.nombre_publico, "biografia": trabajador.biografia, "ciudad": trabajador.ciudad, "disponible": trabajador.disponible}
 

@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { apiFetch } from "./services/api";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import "./App.css";
 import Navbar from "./components/Navbar";
@@ -12,6 +14,20 @@ import Reservar from "./pages/reservar";
 import MisReservas from "./pages/misReservas";
 
 function App() {
+    useEffect(() => {
+        let ocupado = false;
+        async function actividad() {
+            if (ocupado || !JSON.parse(localStorage.getItem("usuario"))?.access_token) return;
+            ocupado = true;
+            try { await apiFetch("/usuarios/actividad", {method: "POST"}); }
+            catch (error) { console.warn("Actividad:", error.message); }
+            finally { ocupado = false; }
+        }
+        actividad();
+        const timer = setInterval(actividad, 15000);
+        window.addEventListener("focus", actividad);
+        return () => { clearInterval(timer); window.removeEventListener("focus", actividad); };
+    }, []);
     return (
         <BrowserRouter>
 
